@@ -39,6 +39,10 @@ python run.py --task_name long_term_forecast --is_training 1 \
 
 [XGBoost 外存训练入口](train_xgb_external_memory_V2.py)接收各数据切分的导出目录。通过 `python train_xgb_external_memory_V2.py --help` 查看参数，运行该脚本需要安装支持 `ExtMemQuantileDMatrix` 的 XGBoost（3.0 或更新版本）。仓库里的原版 [AutoTimes 脚本](scripts)可供对照，当前数据加载入口只接受 `custom_ms` 和 `npy`。
 
+## 相关论文
+
+- [基于提示词工程和 RAG 的多模态大语言模型在有限空间作业安全监测中的应用分析](papers/基于提示词工程和RAG的多模态大模型在有限空间作业安全监测中的应用分析.pdf)（马敏涵、李琼、付利华、许萌）
+
 ## 上游与引用
 
 本项目基于 Liu 等人的 *AutoTimes: Autoregressive Time Series Forecasters via Large Language Models*。论文、幻灯片和海报记录上游方法及其基准结果。[论文](https://arxiv.org/abs/2402.02370) · [幻灯片](https://cloud.tsinghua.edu.cn/f/7689d30f92594ded84f0/) · [海报](https://cloud.tsinghua.edu.cn/f/f2c18ae34fef4e74ad46/)
