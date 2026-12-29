@@ -1,156 +1,53 @@
-# AutoTimes (Large Language Models for Time Series Forecasting)
+# MultiStation-MultiExog-MultiToken
 
-Official implementation: [AutoTimes: Autoregressive Time Series Forecasters via Large Language Models](https://arxiv.org/abs/2402.02370). [[Slides]](https://cloud.tsinghua.edu.cn/f/7689d30f92594ded84f0/), [[Poster]](https://cloud.tsinghua.edu.cn/f/f2c18ae34fef4e74ad46/)
+基于 [AutoTimes](https://arxiv.org/abs/2402.02370) 的多站点负荷预测实验。训练入口将各站点数据对齐到共同时间轴，可为 GPT-2 预测模型加入时间与天气嵌入、日历或社会特征，以及多尺度时间序列 token。
 
+## 当前实验入口
 
-> **[Time Series Forecasting](./scripts/time_series_forecasting/)**: AutoTimes convert LLMs to autoregressive time series forecasters. Unlike previous methods, the forecaster can accommodate arbitrary-length lookback and predictions.
+- [`run.py`](run.py) 启动训练或测试。多站点 CSV 使用 `--data custom_ms`，预先切好的 NumPy 数组使用 `--data npy`。
+- [`data_provider/data_loader.py`](data_provider/data_loader.py) 定义 CSV 数据契约和时间切分，[创建数据集的代码](data_provider/data_factory.py)负责选择加载方式。
+- [`models/AutoTimes_Gpt2.py`](models/AutoTimes_Gpt2.py) 实现 GPT-2 适配、时间与天气融合及多尺度分支。
+- [`data_filter/`](data_filter)、[数据集构建](数据集构建)和 [embedding 构建](embedding构建)包含数据清理、特征准备和嵌入生成的实验脚本。运行其中的脚本前请核对其输入与输出路径。
 
-> **[Zero-Shot Forecasting](./scripts/zero_shot_forecasting/)**: AutoTimes takes advantage of LLM's general-purposed token transition as the future extrapolation of time series, demonstrating good performance without downstream samples.
+## 准备数据并启动训练
 
-> **[In-Context Forecasting](./scripts/in_context_forecasting/)**: We propose in-context forecasting for the first time, where time series prompts can be incorporated into the input context to enhance forecasting.
+使用带 CUDA 的训练环境和 Python 3.10。在仓库根目录安装依赖，并准备本地 Hugging Face 格式的 GPT-2 权重和站点 CSV。CSV 需包含 `datetime`、`station`、`target` 三列，训练、验证、测试按排序后的全局时间轴切分。下面示例使用时间嵌入，路径可按本地环境调整。
 
-> **[Easy-to-Use](scripts/method_generality)**: AutoTimes is compatiable with any decoder-only large language models, demonstrating generality and proper scaling behavior.
+```bash
+python -m pip install -r requirements.txt tensorboard
 
-## Updates
+python preprocess.py --gpu 0 \
+  --llm_ckp_dir ./gpt2 --data_path ./dataset/merged.csv \
+  --save_path ./dataset/time_only.pt
 
-:triangular_flag_on_post:  News  (2024.10): An introduction of our works in available [[Slides]](https://cloud.tsinghua.edu.cn/f/7689d30f92594ded84f0/). See you at **NeurIPS 2024**!
-
-:triangular_flag_on_post:  News  (2024.10): AutoTimes has been accepted by **NeurIPS 2024**. [A revised version](https://arxiv.org/pdf/2402.02370) (**25 Pages**) is now available, including prompt engineering of in-context forecasting, adaptation cost evaluations, textual embeddings of metadata, and low-rank adaptation techique.
-
-:triangular_flag_on_post:  News  (2024.08): [Recent work](https://arxiv.org/abs/2406.16964) [(code)](https://github.com/bennytmt/ts_models) has also raised questions about previous non-autoregressive LLM4TS methods. We conduct ablations [here](./figures/ablation_llm.png), highlighting AutoTimes can truly utilize LLMs. Instead of adopting LLMs in a BERT-style, **the general-purpose token transition is transferable among time series and natural language**.
-
-<p align="center">
-<img src="./figures/illustration.png"  alt="" align=center />
-</p>
- 
-:triangular_flag_on_post: **News** (2024.2) Scripts for the above tasks in our [paper](https://arxiv.org/pdf/2402.02370.pdf) are all available.
-
-## Introduction
-
-🌟 While prevalent LLM4TS methods adapt LLMs as encoder-only and non-autoregressive forecasters, we propose to **keep consistent with the inherent autoregressive property and model architecture**.
-
-<p align="center">
-<img src="./figures/motivation.png"  alt="" align=center />
-</p>
-
-💪 We aim to **fully revitalize LLMs as foundation models for time series forecasting**, including multi-step forecasting, zero-shot capability, **in-context forecasting**, and multimodal utilization.
-
-🏆 AutoTimes achieves **state-of-the-art performance** with **0.1% trainable parameters and over 5× training/inference speedup** compared to advanced LLM-based forecasters.
-
-## Usage 
-
-1. Install Pytorch and necessary dependencies.
-
-```
-pip install -r requirements.txt
+python run.py --task_name long_term_forecast --is_training 1 \
+  --model_id station_time --model AutoTimes_Gpt2 --data custom_ms \
+  --root_path ./dataset --data_path merged.csv \
+  --time_pt_path ./dataset/time_only.pt --llm_ckp_dir ./gpt2 \
+  --seq_len 672 --label_len 576 --token_len 96 --test_pred_len 96 \
+  --checkpoints ./checkpoints --gpu 0
 ```
 
-1. Put the datasets [[Google Drive]](https://drive.google.com/file/d/1t7jOkctNJ0rt3VMwZaqmxSuA75TFEo96/view?usp=sharing)
-[[Tsinghua Cloud]](https://cloud.tsinghua.edu.cn/f/0a758154e0d44de890e3/) under the folder ```./dataset/```.
+清理 CSV 时请保留有效时间戳、站点和目标值，并用同一份数据生成时间嵌入。加载器会检查嵌入行数与训练使用的全局时间轴是否一致。
 
-2. Download the large language models from [Hugging Face](https://huggingface.co/). The default LLM is LLaMA-7B, you can change the `llm_ckp_dir` in `run.py` to use other LLMs.
-   * [LLaMA-7B](https://huggingface.co/meta-llama/Llama-2-7b)
-   * [OPT Family](https://huggingface.co/facebook/opt-125m)
-   * [GPT2](https://huggingface.co/openai-community/gpt2)
+| 需要的实验配置 | 入口 |
+| --- | --- |
+| 天气嵌入 | `--weather_pt_path`，或 `--weather_read_mode shard --weather_shard_dir`。天气张量的站点索引和时间顺序须与加载器一致。GPT-2 融合时间和天气时使用 `--mix_embeds --mark_input_dim 1536`。 |
+| 日历、节假日和社会特征 | `--use_prefix --holiday_csv_path`；社会特征见 `--use_social_prefix --social_csv_path`。 |
+| 多尺度 token | `--use_multiscale`，可通过 `--ms_components` 和 `--ms_fusion` 选择分支和融合方式。 |
+| 评估与导出 | 使用 `--is_training 0` 指定测试流程，通过 `--checkpoints`、`--test_dir` 和 `--test_file_name` 指定 checkpoint。使用 `--export_xgb_ready` 或 `--export_all_xgb_ready` 导出供 XGBoost 使用的 Parquet，需要另装 PyArrow。 |
 
-   For example, if you download and put the LLaMA directory successfully, the directory structure is as follows:
-   - data_provider
-   - dataset
-   - llama
-     - config.json
-     - pytorch_model-00001-of-00002.bin
-     - pytorch_model-00002-of-00002.bin
-     - ...
-   - ...
-   - run.py
+[XGBoost 外存训练入口](train_xgb_external_memory_V2.py)接收各数据切分的导出目录。通过 `python train_xgb_external_memory_V2.py --help` 查看参数，运行该脚本需要安装支持 `ExtMemQuantileDMatrix` 的 XGBoost（3.0 或更新版本）。仓库里的原版 [AutoTimes 脚本](scripts)可供对照，当前数据加载入口只接受 `custom_ms` 和 `npy`。
 
-3. Using the position embedding from textual timestamps. Note that we have provided the embeddings of the given datasets in the download links, which are generated by LLaMA, suffixed by `{dataset_name}.pt`. If you want to generate the embeddings from your customized datasets, please refer to the following codes:
-```
-# preprocess timestamps to generate text embedding
-python ./preprocess.py --gpu 0 --dataset ETTh1
-```
+## 相关论文
 
-4. Train and evaluate the model. We provide all the above tasks under the folder ```./scripts/```.
+- [基于提示词工程和 RAG 的多模态大语言模型在有限空间作业安全监测中的应用分析](papers/基于提示词工程和RAG的多模态大模型在有限空间作业安全监测中的应用分析.pdf)（马敏涵、李琼、付利华、许萌）
 
-```
-# the default large language model is LLaMA-7B
+## 上游与引用
 
-# long-term forecasting
-bash ./scripts/time_series_forecasting/long_term/AutoTimes_ETTh1.sh
+本项目基于 Liu 等人的 *AutoTimes: Autoregressive Time Series Forecasters via Large Language Models*。论文、幻灯片和海报记录上游方法及其基准结果。[论文](https://arxiv.org/abs/2402.02370) · [幻灯片](https://cloud.tsinghua.edu.cn/f/7689d30f92594ded84f0/) · [海报](https://cloud.tsinghua.edu.cn/f/f2c18ae34fef4e74ad46/)
 
-# short-term forecasting
-bash ./scripts/time_series_forecasting/short_term/AutoTimes_M4.sh
-
-# zero-shot forecasting
-# it's worth noting that sM4_tM3 utilizes models trained
-# on short-term, you should run AutoTimes_M4 first
-bash ./scripts/zero_shot_forecasting/sM4_tM3.sh
-bash ./scripts/zero_shot_forecasting/sM3_tM4.sh
-
-# in-context forecasting
-bash ./scripts/in_context_forecasting/M3.sh
-
-# try on other large language models
-bash ./scripts/method_generality/opt.sh
-```
-
-> Due to the simple tokenization and the frozen of LLM blocks, AutoTimes is highly compatiable with LLMs. For example, it requires only **15min** for AutoTime to repurpuse LLaMA-7B on ETTh1 on one single RTX 3090-24G.
-
-### A Usage Example
-See ```predict.ipynb``` for a simple training and inference workflow.
-
-## Overall Approach
-
-<p align="center">
-<img src="./figures/method.png" alt="" align=center />
-</p>
-
-## Comparison
-
-<p align="center">
-<img src="./figures/comparison.png"  alt="" align=center />
-</p>
-
-
-## Time Series Forecasting
-
-**One-for-all** benchmark: a single forecaster is trained on one dataset and subsequently used for all prediction lengths.
-
-
-<p align="center">
-<img src="./figures/one-for-all_results.png" alt="" align=center />
-</p>
-
-## In-Context Forecasting
-
-<p align="center">
-<img src="./figures/formulation.png" height = "150" alt="" align=center />
-</p>
-
-Benefiting from time series prompts from the target domain, AutoTimes achieves averaged **13.3%** SMAPE reduction compared with zero-shot forecasting.
-
-## Method Efficiency
-
-<p align="center">
-<img src="./figures/adaption_efficiency.png"  alt="" align=center />
-</p>
-
-## Showcases
-We investigate different prompt retrieval strategies. Insightful results are provided to reveal the influence of using time series prompts for interactive prediction.
-
-<p align="center">
-<img src="./figures/showcases.png" alt="" align=center />
-</p>
-
-<p align="center">
-<img src="./figures/subway_icf.png" alt="" align=center />
-</p>
-
-## Citation
-
-If you find this repo helpful, please cite our paper. 
-
-```
+```bibtex
 @article{liu2024autotimes,
   title={AutoTimes: Autoregressive Time Series Forecasters via Large Language Models},
   author={Liu, Yong and Qin, Guo and Huang, Xiangdong and Wang, Jianmin and Long, Mingsheng},
@@ -159,14 +56,4 @@ If you find this repo helpful, please cite our paper.
 }
 ```
 
-## Acknowledgement
-
-We appreciate the following GitHub repos a lot for their valuable code and efforts.
-- Time-Series-Library (https://github.com/thuml/Time-Series-Library)
-- FPT (https://github.com/DAMO-DI-ML/NeurIPS2023-One-Fits-All)
-
-## Contact
-
-If you have any questions or want to use the code, feel free to contact:
-* Yong Liu (liuyong21@mails.tsinghua.edu.cn)
-* Guo Qin (qinguo24@mails.tsinghua.edu.cn)
+上游实现也参考了 [Time-Series-Library](https://github.com/thuml/Time-Series-Library) 和 [FPT](https://github.com/DAMO-DI-ML/NeurIPS2023-One-Fits-All)。许可证见 [LICENSE](LICENSE)。
